@@ -24,6 +24,9 @@ import android.widget.Toast
 import java.util.concurrent.Executors
 
 class MainActivity : Activity() {
+    private lateinit var settings: Settings
+    private lateinit var settingsButton: View
+    private var appliedSettings = ""
     private lateinit var launcherApps: LauncherApps
     private lateinit var adapter: AppAdapter
     private lateinit var list: ListView
@@ -49,9 +52,17 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         launcherApps = getSystemService(LauncherApps::class.java)
+        settings = Settings(this)
+        appliedSettings = settings.signature()
         setContentView(buildUi())
         launcherApps.registerCallback(packageCallback, Handler(Looper.getMainLooper()))
         reload()
+    }
+
+    // Si cambiaron los ajustes, se reconstruye el inicio.
+    override fun onResume() {
+        super.onResume()
+        if (settings.signature() != appliedSettings) recreate()
     }
 
     override fun onDestroy() {
@@ -118,6 +129,7 @@ class MainActivity : Activity() {
         title.visibility = if (home) View.GONE else View.VISIBLE
         title.text = if (letter == AlphabetBar.ALL) "Todas" else letter.toString()
         column.setPadding(dp(49), topSpace(home), dp(48), 0)
+        settingsButton.visibility = if (letter == AlphabetBar.ALL) View.VISIBLE else View.GONE
         adapter.submit(shown)
         list.setSelection(0)
     }
@@ -174,8 +186,8 @@ class MainActivity : Activity() {
     private fun buildUi(): View {
         header = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            addView(clock(50f, "h:mm", "HH:mm"))
-            addView(clock(16f, "EEE, d MMM", "EEE, d MMM"))
+            addView(clock(settings.get(Settings.CLOCK).toFloat(), "h:mm", "HH:mm"))
+            if (settings.showDate) addView(clock(16f, "EEE, d MMM", "EEE, d MMM"))
         }
         title = text(24f).apply { visibility = View.GONE }
 
@@ -191,6 +203,19 @@ class MainActivity : Activity() {
             }
         }
 
+        // Aparece al final de la lista "Todas" (el ° de la barra).
+        settingsButton = text(16f).apply {
+            text = "⚙  Configuración de Droxm"
+            gravity = Gravity.CENTER_VERTICAL
+            minHeight = dp(64)
+            setShadowLayer(6f, 0f, 2f, 0x99000000.toInt())
+            setOnClickListener {
+                startActivity(Intent(this@MainActivity, SettingsActivity::class.java))
+            }
+        }
+        val footer = FrameLayout(this).apply { addView(settingsButton) }
+        list.addFooterView(footer, null, false)
+
         column = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.TOP
@@ -203,6 +228,7 @@ class MainActivity : Activity() {
         bar = AlphabetBar(this).apply { onLetter = { show(it) } }
 
         return FrameLayout(this).apply {
+            setBackgroundColor(Color.argb(settings.get(Settings.DIM) * 255 / 100, 0, 0, 0))
             addView(column, FrameLayout.LayoutParams(-1, -1))
             addView(bar, FrameLayout.LayoutParams(dp(180), -1, Gravity.END).apply {
                 // Proporcional para que la A-Z quede baja, cerca del pulgar.

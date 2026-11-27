@@ -13,6 +13,7 @@ import android.widget.LinearLayout
 import android.widget.TextView
 
 class AppAdapter(private val context: Context) : BaseAdapter() {
+    private val settings = Settings(context)
     private var items: List<AppEntry> = emptyList()
 
     private class Holder(val icon: ImageView, val label: TextView)
@@ -39,7 +40,7 @@ class AppAdapter(private val context: Context) : BaseAdapter() {
         val icon = ImageView(context)
         val label = TextView(context).apply {
             setTextColor(Color.WHITE)
-            textSize = 16f
+            textSize = settings.get(Settings.TEXT).toFloat()
             typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
@@ -48,7 +49,7 @@ class AppAdapter(private val context: Context) : BaseAdapter() {
         return LinearLayout(context).apply {
             gravity = Gravity.CENTER_VERTICAL
             setPadding(0, context.dp(9), 0, context.dp(10))
-            addView(icon, LinearLayout.LayoutParams(context.dp(37), context.dp(37)))
+            addView(icon, LinearLayout.LayoutParams(context.dp(settings.get(Settings.ICON)), context.dp(settings.get(Settings.ICON))))
             addView(label, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = context.dp(23) })
             tag = Holder(icon, label)
         }

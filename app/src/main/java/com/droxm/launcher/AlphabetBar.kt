@@ -22,11 +22,13 @@ class AlphabetBar(context: Context) : View(context) {
     var onLetter: ((Char) -> Unit)? = null
 
     private val density = resources.displayMetrics.density
+    private val settings = Settings(context)
+    private val letterSize = settings.get(Settings.BAR) * density
     private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.WHITE
         textAlign = Paint.Align.CENTER
-        textSize = 17f * density
-        typeface = Typeface.DEFAULT_BOLD
+        textSize = letterSize
+        typeface = if (settings.boldBar) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
         setShadowLayer(4f, 0f, 1f, 0x99000000.toInt())
     }
     private val bubblePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFB9D3C6.toInt() }
@@ -50,7 +52,7 @@ class AlphabetBar(context: Context) : View(context) {
         val top = top()
         val baseX = width - 29f * density
         val sigma = 55f * density
-        textPaint.textSize = min(17f * density, step * 0.9f)
+        textPaint.textSize = min(letterSize, step * 0.9f)
 
         letters.forEachIndexed { i, letter ->
             val y = top + step * i + step / 2f

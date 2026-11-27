@@ -7,6 +7,7 @@ Launcher para Android, liviano y personalizable. Kotlin + Views, sin librerías 
 - Barra A-Z lateral con curva (☆ favoritos, ° todas las apps)
 - Mantener apretada una app: favorito o información
 - Se ve el fondo de pantalla del sistema
+- Configuración de Droxm (al final de "Todas"): tamaños, barra A-Z, fecha y oscurecer fondo
 
 ## APK
 Pestaña **Actions** > último build > artefacto `DroxmLauncher-apk`.
