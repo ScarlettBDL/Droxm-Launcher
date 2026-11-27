@@ -92,7 +92,14 @@ class MainActivity : Activity() {
         else -> c.code.toFloat()
     }
 
-    private fun favorites(): Set<String> = prefs.getStringSet("favorites", emptySet()) ?: emptySet()
+    // Se guardan como texto (una por línea) para respetar el orden en que se agregan.
+    private fun favorites(): List<String> {
+        prefs.getString("favorite_order", null)?.let { saved ->
+            return saved.split('\n').filter { it.isNotEmpty() }
+        }
+        // Favoritos guardados por la versión anterior.
+        return prefs.getStringSet("favorites", emptySet())?.toList() ?: emptyList()
+    }
 
     private fun show(letter: Char) {
         current = letter
@@ -100,7 +107,8 @@ class MainActivity : Activity() {
             AlphabetBar.FAVORITES -> {
                 val saved = favorites()
                 // Sin favoritos guardados, muestra las primeras apps.
-                apps.filter { it.key in saved }.ifEmpty { apps.take(8) }
+                val byKey = apps.associateBy { it.key }
+                saved.mapNotNull { byKey[it] }.ifEmpty { apps.take(8) }
             }
             AlphabetBar.ALL -> apps
             else -> apps.filter { it.letter == letter }
@@ -109,14 +117,14 @@ class MainActivity : Activity() {
         header.visibility = if (home) View.VISIBLE else View.GONE
         title.visibility = if (home) View.GONE else View.VISIBLE
         title.text = if (letter == AlphabetBar.ALL) "Todas" else letter.toString()
-        column.setPadding(dp(32), topSpace(home), dp(48), 0)
+        column.setPadding(dp(49), topSpace(home), dp(48), 0)
         adapter.submit(shown)
         list.setSelection(0)
     }
 
     // El inicio arranca más abajo (proporcional a la pantalla); las listas aprovechan más alto.
     private fun topSpace(home: Boolean): Int =
-        (resources.displayMetrics.heightPixels * if (home) 0.14f else 0.08f).toInt()
+        (resources.displayMetrics.heightPixels * if (home) 0.17f else 0.08f).toInt()
 
     private fun open(app: AppEntry) {
         try {
@@ -137,9 +145,9 @@ class MainActivity : Activity() {
             .setTitle(app.label)
             .setItems(choices) { _, which ->
                 if (which == 0) {
-                    val updated = favorites().toMutableSet()
+                    val updated = favorites().toMutableList()
                     if (isFavorite) updated.remove(app.key) else updated.add(app.key)
-                    prefs.edit().putStringSet("favorites", updated).apply()
+                    prefs.edit().putString("favorite_order", updated.joinToString("\n")).apply()
                     show(current)
                 } else {
                     launcherApps.startAppDetailsActivity(
@@ -166,8 +174,8 @@ class MainActivity : Activity() {
     private fun buildUi(): View {
         header = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            addView(clock(46f, "h:mm", "HH:mm"))
-            addView(clock(14f, "EEE, d MMM", "EEE, d MMM"))
+            addView(clock(50f, "h:mm", "HH:mm"))
+            addView(clock(16f, "EEE, d MMM", "EEE, d MMM"))
         }
         title = text(24f).apply { visibility = View.GONE }
 
@@ -186,19 +194,19 @@ class MainActivity : Activity() {
         column = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.TOP
-            setPadding(dp(32), topSpace(true), dp(48), 0)
+            setPadding(dp(49), topSpace(true), dp(48), 0)
             addView(header)
             addView(title)
-            addView(list, LinearLayout.LayoutParams(-1, 0, 1f).apply { topMargin = dp(20) })
+            addView(list, LinearLayout.LayoutParams(-1, 0, 1f).apply { topMargin = dp(11) })
         }
 
         bar = AlphabetBar(this).apply { onLetter = { show(it) } }
 
         return FrameLayout(this).apply {
-            setBackgroundColor(0x40000000) // oscurece un poco el fondo para leer mejor
             addView(column, FrameLayout.LayoutParams(-1, -1))
             addView(bar, FrameLayout.LayoutParams(dp(180), -1, Gravity.END).apply {
-                topMargin = dp(100)
+                // Proporcional para que la A-Z quede baja, cerca del pulgar.
+                topMargin = (resources.displayMetrics.heightPixels * 0.29f).toInt()
                 bottomMargin = dp(40)
             })
             setOnApplyWindowInsetsListener { view, insets ->

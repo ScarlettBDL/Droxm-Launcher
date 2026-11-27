@@ -5,6 +5,7 @@ import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.graphics.Typeface
 import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
@@ -24,7 +25,8 @@ class AlphabetBar(context: Context) : View(context) {
     private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.WHITE
         textAlign = Paint.Align.CENTER
-        textSize = 13f * density
+        textSize = 17f * density
+        typeface = Typeface.DEFAULT_BOLD
         setShadowLayer(4f, 0f, 1f, 0x99000000.toInt())
     }
     private val bubblePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFB9D3C6.toInt() }
@@ -40,15 +42,15 @@ class AlphabetBar(context: Context) : View(context) {
     private var dragging = false
     private var animator: ValueAnimator? = null
 
-    private fun step() = min(22f * density, height.toFloat() / letters.size.coerceAtLeast(1))
+    private fun step() = min(19f * density, height.toFloat() / letters.size.coerceAtLeast(1))
     private fun top() = (height - step() * letters.size) / 2f
 
     override fun onDraw(canvas: Canvas) {
         val step = step()
         val top = top()
-        val baseX = width - 18f * density
+        val baseX = width - 29f * density
         val sigma = 55f * density
-        textPaint.textSize = min(13f * density, step * 0.75f)
+        textPaint.textSize = min(17f * density, step * 0.9f)
 
         letters.forEachIndexed { i, letter ->
             val y = top + step * i + step / 2f
@@ -72,7 +74,7 @@ class AlphabetBar(context: Context) : View(context) {
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 // Solo el borde derecho inicia el gesto; el resto pasa a la lista.
-                if (event.x < width - 40f * density) return false
+                if (event.x < width - 52f * density) return false
                 parent.requestDisallowInterceptTouchEvent(true)
                 dragging = true
                 selected = -1

@@ -2,6 +2,7 @@ package com.droxm.launcher
 
 import android.content.Context
 import android.graphics.Color
+import android.graphics.Typeface
 import android.text.TextUtils
 import android.view.Gravity
 import android.view.View
@@ -38,16 +39,17 @@ class AppAdapter(private val context: Context) : BaseAdapter() {
         val icon = ImageView(context)
         val label = TextView(context).apply {
             setTextColor(Color.WHITE)
-            textSize = 15f
+            textSize = 16f
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
             setShadowLayer(6f, 0f, 2f, 0x99000000.toInt())
         }
         return LinearLayout(context).apply {
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(0, context.dp(9), 0, context.dp(9))
-            addView(icon, LinearLayout.LayoutParams(context.dp(40), context.dp(40)))
-            addView(label, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = context.dp(20) })
+            setPadding(0, context.dp(9), 0, context.dp(10))
+            addView(icon, LinearLayout.LayoutParams(context.dp(37), context.dp(37)))
+            addView(label, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = context.dp(23) })
             tag = Holder(icon, label)
         }
     }
