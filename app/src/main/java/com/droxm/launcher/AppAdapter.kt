@@ -38,7 +38,7 @@ class AppAdapter(private val context: Context) : BaseAdapter() {
         val icon = ImageView(context)
         val label = TextView(context).apply {
             setTextColor(Color.WHITE)
-            textSize = 17f
+            textSize = 15f
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
             setShadowLayer(6f, 0f, 2f, 0x99000000.toInt())
@@ -46,8 +46,8 @@ class AppAdapter(private val context: Context) : BaseAdapter() {
         return LinearLayout(context).apply {
             gravity = Gravity.CENTER_VERTICAL
             setPadding(0, context.dp(9), 0, context.dp(9))
-            addView(icon, LinearLayout.LayoutParams(context.dp(48), context.dp(48)))
-            addView(label, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = context.dp(22) })
+            addView(icon, LinearLayout.LayoutParams(context.dp(40), context.dp(40)))
+            addView(label, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = context.dp(20) })
             tag = Holder(icon, label)
         }
     }

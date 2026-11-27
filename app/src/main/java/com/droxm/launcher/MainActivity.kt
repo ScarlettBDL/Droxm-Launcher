@@ -29,6 +29,7 @@ class MainActivity : Activity() {
     private lateinit var list: ListView
     private lateinit var header: View
     private lateinit var title: TextView
+    private lateinit var column: LinearLayout
     private lateinit var bar: AlphabetBar
 
     private var apps: List<AppEntry> = emptyList()
@@ -108,9 +109,14 @@ class MainActivity : Activity() {
         header.visibility = if (home) View.VISIBLE else View.GONE
         title.visibility = if (home) View.GONE else View.VISIBLE
         title.text = if (letter == AlphabetBar.ALL) "Todas" else letter.toString()
+        column.setPadding(dp(32), topSpace(home), dp(48), 0)
         adapter.submit(shown)
         list.setSelection(0)
     }
+
+    // El inicio arranca más abajo (proporcional a la pantalla); las listas aprovechan más alto.
+    private fun topSpace(home: Boolean): Int =
+        (resources.displayMetrics.heightPixels * if (home) 0.14f else 0.08f).toInt()
 
     private fun open(app: AppEntry) {
         try {
@@ -160,10 +166,10 @@ class MainActivity : Activity() {
     private fun buildUi(): View {
         header = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            addView(clock(56f, "h:mm", "HH:mm"))
-            addView(clock(16f, "EEE, d MMM", "EEE, d MMM"))
+            addView(clock(46f, "h:mm", "HH:mm"))
+            addView(clock(14f, "EEE, d MMM", "EEE, d MMM"))
         }
-        title = text(28f).apply { visibility = View.GONE }
+        title = text(24f).apply { visibility = View.GONE }
 
         adapter = AppAdapter(this)
         list = ListView(this).apply {
@@ -177,10 +183,10 @@ class MainActivity : Activity() {
             }
         }
 
-        val column = LinearLayout(this).apply {
+        column = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.TOP
-            setPadding(dp(32), dp(72), dp(48), 0)
+            setPadding(dp(32), topSpace(true), dp(48), 0)
             addView(header)
             addView(title)
             addView(list, LinearLayout.LayoutParams(-1, 0, 1f).apply { topMargin = dp(20) })
