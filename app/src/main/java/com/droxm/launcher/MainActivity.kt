@@ -1,0 +1,213 @@
+package com.droxm.launcher
+
+import android.app.Activity
+import android.app.AlertDialog
+import android.content.Context
+import android.content.Intent
+import android.content.pm.LauncherApps
+import android.graphics.Color
+import android.os.Build
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.os.Process
+import android.os.UserHandle
+import android.view.Gravity
+import android.view.View
+import android.view.WindowInsets
+import android.widget.FrameLayout
+import android.widget.LinearLayout
+import android.widget.ListView
+import android.widget.TextClock
+import android.widget.TextView
+import android.widget.Toast
+import java.util.concurrent.Executors
+
+class MainActivity : Activity() {
+    private lateinit var launcherApps: LauncherApps
+    private lateinit var adapter: AppAdapter
+    private lateinit var list: ListView
+    private lateinit var header: View
+    private lateinit var title: TextView
+    private lateinit var bar: AlphabetBar
+
+    private var apps: List<AppEntry> = emptyList()
+    private var current = AlphabetBar.FAVORITES
+    private val worker = Executors.newSingleThreadExecutor()
+    private val prefs by lazy { getSharedPreferences("droxm", Context.MODE_PRIVATE) }
+
+    // Recarga la lista al instalar, borrar o actualizar apps.
+    private val packageCallback = object : LauncherApps.Callback() {
+        override fun onPackageRemoved(name: String, user: UserHandle) = reload()
+        override fun onPackageAdded(name: String, user: UserHandle) = reload()
+        override fun onPackageChanged(name: String, user: UserHandle) = reload()
+        override fun onPackagesAvailable(names: Array<String>, user: UserHandle, replacing: Boolean) = reload()
+        override fun onPackagesUnavailable(names: Array<String>, user: UserHandle, replacing: Boolean) = reload()
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        launcherApps = getSystemService(LauncherApps::class.java)
+        setContentView(buildUi())
+        launcherApps.registerCallback(packageCallback, Handler(Looper.getMainLooper()))
+        reload()
+    }
+
+    override fun onDestroy() {
+        launcherApps.unregisterCallback(packageCallback)
+        worker.shutdown()
+        super.onDestroy()
+    }
+
+    // Botón de inicio estando en el launcher: vuelve a favoritos.
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        show(AlphabetBar.FAVORITES)
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onBackPressed() {
+        show(AlphabetBar.FAVORITES)
+    }
+
+    private fun reload() {
+        if (worker.isShutdown) return
+        worker.execute {
+            val loaded = Apps.load(launcherApps, packageName)
+            runOnUiThread {
+                if (isDestroyed) return@runOnUiThread
+                apps = loaded
+                val present = loaded.map { it.letter }.distinct()
+                    .sortedWith(compareBy { order(it) })
+                bar.letters = listOf(AlphabetBar.FAVORITES) + present + AlphabetBar.ALL
+                show(current)
+            }
+        }
+    }
+
+    private fun order(c: Char): Float = when (c) {
+        '#' -> 0f
+        'Ñ' -> 'N'.code + 0.5f
+        else -> c.code.toFloat()
+    }
+
+    private fun favorites(): Set<String> = prefs.getStringSet("favorites", emptySet()) ?: emptySet()
+
+    private fun show(letter: Char) {
+        current = letter
+        val shown = when (letter) {
+            AlphabetBar.FAVORITES -> {
+                val saved = favorites()
+                // Sin favoritos guardados, muestra las primeras apps.
+                apps.filter { it.key in saved }.ifEmpty { apps.take(8) }
+            }
+            AlphabetBar.ALL -> apps
+            else -> apps.filter { it.letter == letter }
+        }
+        val home = letter == AlphabetBar.FAVORITES
+        header.visibility = if (home) View.VISIBLE else View.GONE
+        title.visibility = if (home) View.GONE else View.VISIBLE
+        title.text = if (letter == AlphabetBar.ALL) "Todas" else letter.toString()
+        adapter.submit(shown)
+        list.setSelection(0)
+    }
+
+    private fun open(app: AppEntry) {
+        try {
+            launcherApps.startMainActivity(app.info.componentName, Process.myUserHandle(), null, null)
+        } catch (e: Exception) {
+            Toast.makeText(this, "No se pudo abrir ${app.label}", Toast.LENGTH_SHORT).show()
+            reload()
+        }
+    }
+
+    private fun options(app: AppEntry) {
+        val isFavorite = app.key in favorites()
+        val choices = arrayOf(
+            if (isFavorite) "Quitar de favoritos" else "Agregar a favoritos",
+            "Información de la app"
+        )
+        AlertDialog.Builder(this)
+            .setTitle(app.label)
+            .setItems(choices) { _, which ->
+                if (which == 0) {
+                    val updated = favorites().toMutableSet()
+                    if (isFavorite) updated.remove(app.key) else updated.add(app.key)
+                    prefs.edit().putStringSet("favorites", updated).apply()
+                    show(current)
+                } else {
+                    launcherApps.startAppDetailsActivity(
+                        app.info.componentName, Process.myUserHandle(), null, null
+                    )
+                }
+            }
+            .show()
+    }
+
+    private fun text(size: Float) = TextView(this).apply {
+        setTextColor(Color.WHITE)
+        textSize = size
+    }
+
+    private fun clock(size: Float, format12: String, format24: String) = TextClock(this).apply {
+        setTextColor(Color.WHITE)
+        textSize = size
+        format12Hour = format12
+        format24Hour = format24
+        setShadowLayer(8f, 0f, 2f, 0x99000000.toInt())
+    }
+
+    private fun buildUi(): View {
+        header = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(clock(56f, "h:mm", "HH:mm"))
+            addView(clock(16f, "EEE, d MMM", "EEE, d MMM"))
+        }
+        title = text(28f).apply { visibility = View.GONE }
+
+        adapter = AppAdapter(this)
+        list = ListView(this).apply {
+            adapter = this@MainActivity.adapter
+            divider = null
+            isVerticalScrollBarEnabled = false
+            setOnItemClickListener { _, _, position, _ -> open(this@MainActivity.adapter.getItem(position)) }
+            setOnItemLongClickListener { _, _, position, _ ->
+                options(this@MainActivity.adapter.getItem(position))
+                true
+            }
+        }
+
+        val column = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.TOP
+            setPadding(dp(32), dp(72), dp(48), 0)
+            addView(header)
+            addView(title)
+            addView(list, LinearLayout.LayoutParams(-1, 0, 1f).apply { topMargin = dp(20) })
+        }
+
+        bar = AlphabetBar(this).apply { onLetter = { show(it) } }
+
+        return FrameLayout(this).apply {
+            setBackgroundColor(0x40000000) // oscurece un poco el fondo para leer mejor
+            addView(column, FrameLayout.LayoutParams(-1, -1))
+            addView(bar, FrameLayout.LayoutParams(dp(180), -1, Gravity.END).apply {
+                topMargin = dp(100)
+                bottomMargin = dp(40)
+            })
+            setOnApplyWindowInsetsListener { view, insets ->
+                if (Build.VERSION.SDK_INT >= 30) {
+                    val bars = insets.getInsets(WindowInsets.Type.systemBars())
+                    view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+                } else {
+                    @Suppress("DEPRECATION")
+                    view.setPadding(
+                        insets.systemWindowInsetLeft, insets.systemWindowInsetTop,
+                        insets.systemWindowInsetRight, insets.systemWindowInsetBottom
+                    )
+                }
+                insets
+            }
+        }
+    }
+}
