@@ -20,6 +20,9 @@ class AlphabetBar(context: Context) : View(context) {
             invalidate()
         }
     var onLetter: ((Char) -> Unit)? = null
+    /** Se llama al seguir arrastrando por debajo del último símbolo. */
+    var onPullPastEnd: (() -> Unit)? = null
+    private var pulled = false
 
     private val density = resources.displayMetrics.density
     private val settings = Settings(context)
@@ -31,9 +34,13 @@ class AlphabetBar(context: Context) : View(context) {
         typeface = if (settings.boldBar) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
         setShadowLayer(4f, 0f, 1f, 0x99000000.toInt())
     }
-    private val bubblePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFB9D3C6.toInt() }
+    // La burbuja usa los colores del tema de iconos; con los originales queda menta.
+    private val theme = IconStyle.palette(settings.iconTheme, settings.iconColor)
+    private val bubblePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = theme?.background ?: 0xFFB9D3C6.toInt()
+    }
     private val bubbleText = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = 0xFF16241D.toInt()
+        color = theme?.foreground ?: 0xFF16241D.toInt()
         textAlign = Paint.Align.CENTER
         textSize = 22f * density
     }
@@ -63,7 +70,7 @@ class AlphabetBar(context: Context) : View(context) {
         }
 
         if (dragging && selected in letters.indices) {
-            val x = baseX - 140f * density
+            val x = baseX - 145f * density
             val radius = 24f * density
             val y = touchY.coerceIn(radius, maxOf(radius, height - radius))
             canvas.drawCircle(x, y, radius, bubblePaint)
@@ -80,6 +87,7 @@ class AlphabetBar(context: Context) : View(context) {
                 parent.requestDisallowInterceptTouchEvent(true)
                 dragging = true
                 selected = -1
+                pulled = false
                 move(event.y)
                 animateStrength(1f)
             }
@@ -98,6 +106,16 @@ class AlphabetBar(context: Context) : View(context) {
         if (index != selected) {
             selected = index
             performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+            onLetter?.invoke(letters[index])
+        }
+        val end = top() + step() * letters.size
+        if (!pulled && index == letters.lastIndex && y > end + 24f * density) {
+            pulled = true
+            performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+            onPullPastEnd?.invoke()
+        } else if (pulled && y < end) {
+            // Al volver a subir sobre el °, la lista vuelve al principio.
+            pulled = false
             onLetter?.invoke(letters[index])
         }
         invalidate()

@@ -42,10 +42,13 @@ class SettingsActivity : Activity() {
                     settings.iconTheme = which
                     dialog.dismiss()
                     setContentView(buildUi())
+                    if (which == IconStyle.CUSTOM) pickColor()
                 }
                 .show()
         })
-        if (settings.iconTheme == IconStyle.NAMES.lastIndex) content.addView(slider(Settings.HUE))
+        if (settings.iconTheme == IconStyle.CUSTOM) {
+            content.addView(button("Elegir color") { pickColor() })
+        }
 
         content.addView(title("Música", 18f))
         content.addView(toggle("Mostrar reproductor", settings.showMusic) { settings.showMusic = it })
@@ -91,6 +94,13 @@ class SettingsActivity : Activity() {
         return ScrollView(this).apply {
             fitsSystemWindows = true
             addView(content)
+        }
+    }
+
+    private fun pickColor() {
+        ColorPicker.show(this, settings.iconColor) { color ->
+            settings.iconColor = color
+            setContentView(buildUi())
         }
     }
 

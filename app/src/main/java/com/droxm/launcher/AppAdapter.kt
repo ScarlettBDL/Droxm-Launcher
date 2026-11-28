@@ -12,18 +12,27 @@ import android.widget.BaseAdapter
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
+import java.util.concurrent.ConcurrentHashMap
 
 class AppAdapter(private val context: Context) : BaseAdapter() {
     private val settings = Settings(context)
     private val theme = settings.iconTheme
-    private val hue = settings.get(Settings.HUE)
+    private val color = settings.iconColor
     private val iconSize = context.dp(settings.get(Settings.ICON))
-    private val styled = HashMap<String, Drawable>()
+    private val rendered = ConcurrentHashMap<String, Drawable>()
     private var items: List<AppEntry> = emptyList()
 
     private class Holder(val icon: ImageView, val label: TextView)
 
-    fun clearIcons() = styled.clear()
+    fun clearIcons() = rendered.clear()
+
+    /** Prepara los iconos en segundo plano para que deslizar la A-Z no trabe. */
+    fun prepare(list: List<AppEntry>) = list.forEach { runCatching { icon(it) } }
+
+    // Cada icono se dibuja una sola vez y queda en memoria.
+    private fun icon(app: AppEntry): Drawable = rendered[app.key]
+        ?: IconStyle.render(context, app.rawIcon(), theme, color, iconSize)
+            .also { rendered[app.key] = it }
 
     fun submit(list: List<AppEntry>) {
         items = list
@@ -38,11 +47,7 @@ class AppAdapter(private val context: Context) : BaseAdapter() {
         val row = convertView ?: createRow()
         val holder = row.tag as Holder
         val app = items[position]
-        // El recoloreo se hace una vez por app y queda en memoria.
-        val picture = if (theme == 0) app.icon else styled.getOrPut(app.key) {
-            IconStyle.apply(context, app.rawIcon(), theme, hue, iconSize)
-        }
-        holder.icon.setImageDrawable(picture)
+        holder.icon.setImageDrawable(icon(app))
         holder.label.text = app.label
         return row
     }

@@ -7,7 +7,7 @@ Launcher para Android, liviano y personalizable. Kotlin + Views, sin librerías 
 - Barra A-Z lateral con curva (☆ favoritos, ° todas las apps)
 - Mantener apretada una app: favorito o información
 - Se ve el fondo de pantalla del sistema
-- Color de iconos: originales, blanco y negro, rosa, menta, celeste, violeta o color propio
+- Color de iconos: originales, temas o color propio con rueda de color
 - Reproductor en el inicio (requiere acceso a notificaciones)
 - Configuración de Droxm (al final de "Todas"): tamaños, barra A-Z, fecha y oscurecer fondo
 

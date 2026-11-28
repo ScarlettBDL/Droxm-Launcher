@@ -56,8 +56,25 @@ class MainActivity : Activity() {
         settings = Settings(this)
         appliedSettings = settings.signature()
         setContentView(buildUi())
+        drawBehindSystemBars()
         launcherApps.registerCallback(packageCallback, Handler(Looper.getMainLooper()))
         reload()
+    }
+
+    // El fondo oscurecido llega también detrás de las barras del sistema.
+    private fun drawBehindSystemBars() {
+        if (Build.VERSION.SDK_INT >= 29) {
+            window.isNavigationBarContrastEnforced = false
+            window.isStatusBarContrastEnforced = false
+        }
+        if (Build.VERSION.SDK_INT >= 30) {
+            window.setDecorFitsSystemWindows(false)
+        } else {
+            @Suppress("DEPRECATION")
+            window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_LAYOUT_STABLE or
+                View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or
+                View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+        }
     }
 
     // Si cambiaron los ajustes, se reconstruye el inicio.
@@ -102,15 +119,17 @@ class MainActivity : Activity() {
     private fun reload() {
         if (worker.isShutdown) return
         worker.execute {
+            adapter.clearIcons() // una actualización puede cambiar el icono
             val loaded = Apps.load(launcherApps, packageName)
             runOnUiThread {
                 if (isDestroyed) return@runOnUiThread
                 apps = loaded
-                adapter.clearIcons() // una actualización puede cambiar el icono
                 val present = loaded.map { it.letter }.distinct()
                     .sortedWith(compareBy { order(it) })
                 bar.letters = listOf(AlphabetBar.FAVORITES) + present + AlphabetBar.ALL
                 show(current)
+                // Primero se muestra la lista; después se preparan los demás iconos.
+                if (!worker.isShutdown) worker.execute { adapter.prepare(loaded) }
             }
         }
     }
@@ -146,7 +165,8 @@ class MainActivity : Activity() {
         header.visibility = if (home) View.VISIBLE else View.GONE
         title.visibility = if (home) View.GONE else View.VISIBLE
         title.text = if (letter == AlphabetBar.ALL) "Todas" else letter.toString()
-        column.setPadding(dp(49), topSpace(home), dp(48), 0)
+        val top = topSpace(home)
+        if (column.paddingTop != top) column.setPadding(dp(49), top, dp(48), 0)
         settingsButton.visibility = if (letter == AlphabetBar.ALL) View.VISIBLE else View.GONE
         updateMusic()
         adapter.submit(shown)
@@ -253,12 +273,15 @@ class MainActivity : Activity() {
             addView(list, LinearLayout.LayoutParams(-1, 0, 1f).apply { topMargin = dp(11) })
         }
 
-        bar = AlphabetBar(this).apply { onLetter = { show(it) } }
+        bar = AlphabetBar(this).apply {
+            onLetter = { show(it) }
+            onPullPastEnd = { list.setSelection(list.count - 1) }
+        }
 
         return FrameLayout(this).apply {
             setBackgroundColor(Color.argb(settings.get(Settings.DIM) * 255 / 100, 0, 0, 0))
             addView(column, FrameLayout.LayoutParams(-1, -1))
-            addView(bar, FrameLayout.LayoutParams(dp(180), -1, Gravity.END).apply {
+            addView(bar, FrameLayout.LayoutParams(dp(220), -1, Gravity.END).apply {
                 // Proporcional para que la A-Z quede baja, cerca del pulgar.
                 topMargin = (resources.displayMetrics.heightPixels * 0.29f).toInt()
                 bottomMargin = dp(40)
