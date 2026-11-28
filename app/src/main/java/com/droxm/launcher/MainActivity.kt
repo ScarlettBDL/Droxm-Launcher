@@ -5,7 +5,6 @@ import android.app.AlertDialog
 import android.content.Intent
 import android.content.pm.LauncherApps
 import android.graphics.Color
-import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -18,7 +17,6 @@ import android.view.View
 import android.view.WindowInsets
 import android.widget.EditText
 import android.widget.FrameLayout
-import android.widget.ImageButton
 import android.widget.LinearLayout
 import android.widget.ListView
 import android.widget.TextClock
@@ -36,7 +34,6 @@ class MainActivity : Activity() {
     private lateinit var icons: IconStore
     private lateinit var wallpaper: WallpaperLayer
     private lateinit var search: SearchPanel
-    private lateinit var searchButton: View
     private var swipeX = 0f
     private var swipeY = 0f
     private var canSwipe = false
@@ -206,7 +203,6 @@ class MainActivity : Activity() {
         previewing = false
         list.smoothScrollBy(0, 0) // frena el desplazamiento en curso
         header.visibility = View.VISIBLE
-        searchButton.visibility = View.VISIBLE
         settingsButton.visibility = View.GONE
         column.setPadding(dp(49), homeTop(), dp(48), 0)
         list.setPadding(0, 0, 0, 0)
@@ -246,7 +242,6 @@ class MainActivity : Activity() {
 
         showingSections = true
         header.visibility = View.GONE
-        searchButton.visibility = View.GONE
         music.visibility = View.GONE
         column.setPadding(dp(49), 0, dp(48), 0)
         // Arriba se puede seguir deslizando; abajo hay espacio para que la Z llegue a esa altura.
@@ -353,7 +348,7 @@ class MainActivity : Activity() {
         reload()
     }
 
-    // Deslizar hacia abajo en el inicio abre el buscador.
+    // Seguir bajando en el inicio (dedo hacia arriba) abre el buscador.
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
@@ -361,13 +356,13 @@ class MainActivity : Activity() {
                 swipeY = event.y
                 canSwipe = current == AlphabetBar.FAVORITES && !search.isOpen &&
                     event.x < window.decorView.width - dp(56) &&
-                    // Se deja libre el borde superior para el panel del sistema.
-                    event.y > dp(48) && !list.canScrollVertically(-1)
+                    // Se deja libre el borde inferior para los gestos del sistema.
+                    event.y < window.decorView.height - dp(48) && !list.canScrollVertically(1)
             }
             MotionEvent.ACTION_POINTER_DOWN -> canSwipe = false
             MotionEvent.ACTION_MOVE -> {
-                val down = event.y - swipeY
-                if (canSwipe && down > dp(90) && down > abs(event.x - swipeX) * 1.6f) {
+                val distance = swipeY - event.y
+                if (canSwipe && distance > dp(90) && distance > abs(event.x - swipeX) * 1.6f) {
                     canSwipe = false
                     // Cancela el toque en curso para que no abra ninguna app.
                     val cancel = MotionEvent.obtain(event).apply { action = MotionEvent.ACTION_CANCEL }
@@ -459,26 +454,12 @@ class MainActivity : Activity() {
             setBackgroundColor(Color.argb(settings.get(Settings.DIM) * 255 / 100, 0, 0, 0))
         }
         search = SearchPanel(this, icons, { apps }, { open(it) }, { options(it) })
-        searchButton = ImageButton(this).apply {
-            setImageResource(R.drawable.ic_search)
-            contentDescription = "Buscar apps"
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.OVAL
-                setColor(0x66000000)
-            }
-            setOnClickListener { search.open() }
-        }
-
         val content = FrameLayout(this).apply {
             addView(column, FrameLayout.LayoutParams(-1, -1))
             addView(bar, FrameLayout.LayoutParams(dp(220), -1, Gravity.END).apply {
                 // Proporcional para que la A-Z quede baja, cerca del pulgar.
                 topMargin = (resources.displayMetrics.heightPixels * 0.29f).toInt()
                 bottomMargin = dp(40)
-            })
-            addView(searchButton, FrameLayout.LayoutParams(dp(48), dp(48), Gravity.END or Gravity.BOTTOM).apply {
-                marginEnd = dp(68)
-                bottomMargin = dp(16)
             })
         }
 

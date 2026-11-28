@@ -91,7 +91,8 @@ class SearchPanel(
         // Enter abre el primer resultado; si no hay, busca en la tienda.
         input.setOnEditorActionListener { _, _, _ ->
             val first = results.firstOrNull()
-            if (first != null) onOpen(first) else searchStore()
+            if (first != null) onOpen(first)
+            else if (input.text.isNotBlank()) searchStore()
             true
         }
     }
@@ -121,14 +122,21 @@ class SearchPanel(
 
     private fun filter() {
         val query = Apps.simplify(input.text.toString())
-        // Primero las que empiezan con lo escrito, después las que lo contienen.
-        results = if (query.isEmpty()) apps() else apps()
-            .filter { app -> app.searchNames.any { it.contains(query) } }
+        // Sin texto no se muestra nada. Con una letra, solo palabras que empiecen con ella;
+        // con más, también coincidencias en el medio (después de las del principio).
+        results = if (query.isEmpty()) emptyList() else apps()
+            .filter { app ->
+                if (query.length == 1) app.searchNames.any { startsWord(it, query) }
+                else app.searchNames.any { it.contains(query) }
+            }
             .sortedBy { app -> if (app.searchNames.any { it.startsWith(query) }) 0 else 1 }
         adapter.submit(results)
         more.text = if (query.isEmpty()) "Más apps en Play Store"
         else "Más apps: buscar \"${input.text.toString().trim()}\""
     }
+
+    private fun startsWord(name: String, query: String) =
+        name.startsWith(query) || name.contains(" $query")
 
     private fun searchStore() {
         val query = Uri.encode(input.text.toString().trim())
