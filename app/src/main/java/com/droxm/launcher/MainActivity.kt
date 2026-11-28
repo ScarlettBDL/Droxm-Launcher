@@ -32,7 +32,8 @@ class MainActivity : Activity() {
     private lateinit var adapter: AppAdapter
     private lateinit var list: ListView
     private lateinit var header: View
-    private lateinit var title: TextView
+    private var showingSections = false
+    private var sectionStarts: Map<Char, Int> = emptyMap()
     private lateinit var column: LinearLayout
     private lateinit var bar: AlphabetBar
 
@@ -127,7 +128,8 @@ class MainActivity : Activity() {
                 val present = loaded.map { it.letter }.distinct()
                     .sortedWith(compareBy { order(it) })
                 bar.letters = listOf(AlphabetBar.FAVORITES) + present + AlphabetBar.ALL
-                show(current)
+                // En la lista completa se actualiza sin perder por dónde iba.
+                if (showingSections) submitSections() else show(current)
                 // Primero se muestra la lista; después se preparan los demás iconos.
                 if (!worker.isShutdown) worker.execute { adapter.prepare(loaded) }
             }
@@ -151,31 +153,64 @@ class MainActivity : Activity() {
 
     private fun show(letter: Char) {
         current = letter
-        val shown = when (letter) {
-            AlphabetBar.FAVORITES -> {
-                val saved = favorites()
-                // Sin favoritos guardados, muestra las primeras apps.
-                val byKey = apps.associateBy { it.key }
-                saved.mapNotNull { byKey[it] }.ifEmpty { apps.take(8) }
-            }
-            AlphabetBar.ALL -> apps
-            else -> apps.filter { it.letter == letter }
-        }
-        val home = letter == AlphabetBar.FAVORITES
-        header.visibility = if (home) View.VISIBLE else View.GONE
-        title.visibility = if (home) View.GONE else View.VISIBLE
-        title.text = if (letter == AlphabetBar.ALL) "Todas" else letter.toString()
-        val top = topSpace(home)
-        if (column.paddingTop != top) column.setPadding(dp(49), top, dp(48), 0)
-        settingsButton.visibility = if (letter == AlphabetBar.ALL) View.VISIBLE else View.GONE
+        if (letter == AlphabetBar.FAVORITES) showHome() else showSection(letter)
         updateMusic()
-        adapter.submit(shown)
+    }
+
+    private fun showHome() {
+        showingSections = false
+        list.smoothScrollBy(0, 0) // frena el desplazamiento en curso
+        header.visibility = View.VISIBLE
+        settingsButton.visibility = View.GONE
+        column.setPadding(dp(49), homeTop(), dp(48), 0)
+        list.setPadding(0, 0, 0, 0)
+        list.clipToPadding = true
+
+        val byKey = apps.associateBy { it.key }
+        // Sin favoritos guardados, muestra las primeras apps.
+        adapter.submit(favorites().mapNotNull { byKey[it] }.ifEmpty { apps.take(8) })
         list.setSelection(0)
     }
 
-    // El inicio arranca más abajo (proporcional a la pantalla); las listas aprovechan más alto.
-    private fun topSpace(home: Boolean): Int =
-        (resources.displayMetrics.heightPixels * if (home) 0.17f else 0.08f).toInt()
+    // Una sola lista con todas las apps; la A-Z salta a cada sección.
+    private fun showSection(letter: Char) {
+        list.smoothScrollBy(0, 0)
+        if (!showingSections) enterSections()
+        val position = if (letter == AlphabetBar.ALL) 0 else sectionStarts[letter] ?: return
+        list.setSelectionFromTop(position, 0)
+    }
+
+    private fun enterSections() {
+        // Las secciones empiezan a la misma altura que las apps del inicio.
+        val margin = (list.layoutParams as LinearLayout.LayoutParams).topMargin
+        val anchor = if (list.top > 0) list.top else homeTop()
+        val start = (anchor - margin).coerceAtLeast(0)
+
+        showingSections = true
+        header.visibility = View.GONE
+        music.visibility = View.GONE
+        column.setPadding(dp(49), 0, dp(48), 0)
+        // Arriba se puede seguir deslizando; abajo hay espacio para que la Z llegue a esa altura.
+        list.clipToPadding = false
+        list.setPadding(0, start, 0, (column.height - start - dp(120)).coerceAtLeast(0))
+        settingsButton.visibility = View.VISIBLE
+        submitSections()
+    }
+
+    private fun submitSections() {
+        val rows = ArrayList<Any>()
+        val starts = HashMap<Char, Int>()
+        apps.groupBy { it.letter }.toSortedMap(compareBy { order(it) }).forEach { (letter, group) ->
+            starts[letter] = rows.size
+            rows.add(letter)
+            rows.addAll(group)
+        }
+        sectionStarts = starts
+        adapter.submit(rows)
+    }
+
+    // El inicio arranca más abajo, proporcional a la pantalla.
+    private fun homeTop(): Int = (resources.displayMetrics.heightPixels * 0.17f).toInt()
 
     private fun open(app: AppEntry) {
         try {
@@ -199,7 +234,7 @@ class MainActivity : Activity() {
                     val updated = favorites().toMutableList()
                     if (isFavorite) updated.remove(app.key) else updated.add(app.key)
                     prefs.edit().putString("favorite_order", updated.joinToString("\n")).apply()
-                    show(current)
+                    if (current == AlphabetBar.FAVORITES) show(current)
                 } else {
                     launcherApps.startAppDetailsActivity(
                         app.info.componentName, Process.myUserHandle(), null, null
@@ -228,21 +263,23 @@ class MainActivity : Activity() {
             addView(clock(settings.get(Settings.CLOCK).toFloat(), "h:mm", "HH:mm"))
             if (settings.showDate) addView(clock(16f, "EEE, d MMM", "EEE, d MMM"))
         }
-        title = text(24f).apply { visibility = View.GONE }
 
         adapter = AppAdapter(this)
         list = ListView(this).apply {
             adapter = this@MainActivity.adapter
             divider = null
             isVerticalScrollBarEnabled = false
-            setOnItemClickListener { _, _, position, _ -> open(this@MainActivity.adapter.getItem(position)) }
-            setOnItemLongClickListener { _, _, position, _ ->
-                options(this@MainActivity.adapter.getItem(position))
-                true
+            setOnItemClickListener { parent, _, position, _ ->
+                (parent.getItemAtPosition(position) as? AppEntry)?.let { open(it) }
+            }
+            setOnItemLongClickListener { parent, _, position, _ ->
+                val app = parent.getItemAtPosition(position) as? AppEntry
+                if (app != null) options(app)
+                app != null
             }
         }
 
-        // Aparece al final de la lista "Todas" (el ° de la barra).
+        // Aparece al final de la lista completa.
         settingsButton = text(16f).apply {
             text = "⚙  Configuración de Droxm"
             gravity = Gravity.CENTER_VERTICAL
@@ -263,9 +300,8 @@ class MainActivity : Activity() {
         column = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.TOP
-            setPadding(dp(49), topSpace(true), dp(48), 0)
+            setPadding(dp(49), homeTop(), dp(48), 0)
             addView(header)
-            addView(title)
             addView(music, LinearLayout.LayoutParams(-1, -2).apply {
                 topMargin = dp(22)
                 marginStart = -dp(3)
