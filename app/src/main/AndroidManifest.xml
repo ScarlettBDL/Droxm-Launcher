@@ -29,5 +29,14 @@
             android:exported="false"
             android:label="Configuración de Droxm"
             android:theme="@android:style/Theme.DeviceDefault.NoActionBar" />
+        <service
+            android:name=".MediaAccess"
+            android:exported="false"
+            android:label="Droxm Launcher (música)"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+        </service>
     </application>
 </manifest>

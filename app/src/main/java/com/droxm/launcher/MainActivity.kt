@@ -25,6 +25,7 @@ import java.util.concurrent.Executors
 
 class MainActivity : Activity() {
     private lateinit var settings: Settings
+    private lateinit var music: MusicCard
     private lateinit var settingsButton: View
     private var appliedSettings = ""
     private lateinit var launcherApps: LauncherApps
@@ -65,6 +66,22 @@ class MainActivity : Activity() {
         if (settings.signature() != appliedSettings) recreate()
     }
 
+    // La música solo se escucha mientras el inicio está visible.
+    override fun onStart() {
+        super.onStart()
+        if (settings.showMusic) music.start()
+    }
+
+    override fun onStop() {
+        music.stop()
+        super.onStop()
+    }
+
+    private fun updateMusic() {
+        val visible = settings.showMusic && music.hasMusic && current == AlphabetBar.FAVORITES
+        music.visibility = if (visible) View.VISIBLE else View.GONE
+    }
+
     override fun onDestroy() {
         launcherApps.unregisterCallback(packageCallback)
         worker.shutdown()
@@ -89,6 +106,7 @@ class MainActivity : Activity() {
             runOnUiThread {
                 if (isDestroyed) return@runOnUiThread
                 apps = loaded
+                adapter.clearIcons() // una actualización puede cambiar el icono
                 val present = loaded.map { it.letter }.distinct()
                     .sortedWith(compareBy { order(it) })
                 bar.letters = listOf(AlphabetBar.FAVORITES) + present + AlphabetBar.ALL
@@ -130,6 +148,7 @@ class MainActivity : Activity() {
         title.text = if (letter == AlphabetBar.ALL) "Todas" else letter.toString()
         column.setPadding(dp(49), topSpace(home), dp(48), 0)
         settingsButton.visibility = if (letter == AlphabetBar.ALL) View.VISIBLE else View.GONE
+        updateMusic()
         adapter.submit(shown)
         list.setSelection(0)
     }
@@ -216,12 +235,21 @@ class MainActivity : Activity() {
         val footer = FrameLayout(this).apply { addView(settingsButton) }
         list.addFooterView(footer, null, false)
 
+        music = MusicCard(this).apply {
+            visibility = View.GONE
+            onAvailability = { updateMusic() }
+        }
+
         column = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.TOP
             setPadding(dp(49), topSpace(true), dp(48), 0)
             addView(header)
             addView(title)
+            addView(music, LinearLayout.LayoutParams(-1, -2).apply {
+                topMargin = dp(22)
+                marginStart = -dp(3)
+            })
             addView(list, LinearLayout.LayoutParams(-1, 0, 1f).apply { topMargin = dp(11) })
         }
 

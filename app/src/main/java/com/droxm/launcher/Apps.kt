@@ -15,6 +15,9 @@ class AppEntry(val info: LauncherActivityInfo) {
     // Se carga recién cuando la app se muestra por primera vez.
     val icon: Drawable by lazy { info.getBadgedIcon(0) }
 
+    // Sin insignias, conserva las capas del icono adaptativo.
+    fun rawIcon(): Drawable = info.getIcon(0)
+
     private fun letterOf(text: String): Char {
         val first = text.trim().take(1)
         val upper = first.uppercase()

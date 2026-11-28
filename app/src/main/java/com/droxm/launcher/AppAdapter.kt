@@ -3,6 +3,7 @@ package com.droxm.launcher
 import android.content.Context
 import android.graphics.Color
 import android.graphics.Typeface
+import android.graphics.drawable.Drawable
 import android.text.TextUtils
 import android.view.Gravity
 import android.view.View
@@ -14,9 +15,15 @@ import android.widget.TextView
 
 class AppAdapter(private val context: Context) : BaseAdapter() {
     private val settings = Settings(context)
+    private val theme = settings.iconTheme
+    private val hue = settings.get(Settings.HUE)
+    private val iconSize = context.dp(settings.get(Settings.ICON))
+    private val styled = HashMap<String, Drawable>()
     private var items: List<AppEntry> = emptyList()
 
     private class Holder(val icon: ImageView, val label: TextView)
+
+    fun clearIcons() = styled.clear()
 
     fun submit(list: List<AppEntry>) {
         items = list
@@ -31,7 +38,11 @@ class AppAdapter(private val context: Context) : BaseAdapter() {
         val row = convertView ?: createRow()
         val holder = row.tag as Holder
         val app = items[position]
-        holder.icon.setImageDrawable(app.icon)
+        // El recoloreo se hace una vez por app y queda en memoria.
+        val picture = if (theme == 0) app.icon else styled.getOrPut(app.key) {
+            IconStyle.apply(context, app.rawIcon(), theme, hue, iconSize)
+        }
+        holder.icon.setImageDrawable(picture)
         holder.label.text = app.label
         return row
     }

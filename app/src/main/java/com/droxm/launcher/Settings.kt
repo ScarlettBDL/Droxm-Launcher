@@ -19,14 +19,22 @@ class Settings(context: Context) {
         get() = prefs.getBoolean("show_date", true)
         set(value) = prefs.edit().putBoolean("show_date", value).apply()
 
+    var showMusic: Boolean
+        get() = prefs.getBoolean("show_music", true)
+        set(value) = prefs.edit().putBoolean("show_music", value).apply()
+
+    var iconTheme: Int
+        get() = prefs.getInt("icon_theme", 0)
+        set(value) = prefs.edit().putInt("icon_theme", value).apply()
+
     /** Cambia cuando se modifica algo que obliga a redibujar el inicio. */
     fun signature(): String =
-        ALL.joinToString(",") { get(it).toString() } + ",$boldBar,$showDate"
+        ALL.joinToString(",") { get(it).toString() } + ",$boldBar,$showDate,$showMusic,$iconTheme"
 
     fun reset() {
         val editor = prefs.edit()
         ALL.forEach { editor.remove(it.key) }
-        editor.remove("bar_bold").remove("show_date").apply()
+        editor.remove("bar_bold").remove("show_date").remove("show_music").remove("icon_theme").apply()
     }
 
     companion object {
@@ -35,6 +43,7 @@ class Settings(context: Context) {
         val CLOCK = Range("clock_size", "Tamaño del reloj", 32, 72, 50, " sp")
         val BAR = Range("bar_size", "Tamaño de letras A-Z", 10, 18, 14, " dp")
         val DIM = Range("dim", "Oscurecer fondo", 0, 80, 0, " %")
-        val ALL = listOf(ICON, TEXT, CLOCK, BAR, DIM)
+        val HUE = Range("icon_hue", "Tono del color propio", 0, 359, 330, "°")
+        val ALL = listOf(ICON, TEXT, CLOCK, BAR, DIM, HUE)
     }
 }
