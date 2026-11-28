@@ -9,11 +9,15 @@ Launcher para Android, liviano y personalizable. Kotlin + Views, sin librerías 
 - Se ve el fondo de pantalla del sistema
 - Color de iconos: originales, temas o color propio con rueda de color
 - Reproductor en el inicio (requiere acceso a notificaciones)
+- Buscador (lupa o deslizar hacia abajo en el inicio) con acceso a Play Store
+- Organizar favoritos, renombrar y ocultar apps
+- Icono propio por app e icon packs (formato appfilter.xml)
+- Fondo solo para Droxm: imagen, GIF (animado desde Android 9) o video sin sonido
+- Fuentes importadas (.ttf u .otf)
 - Configuración de Droxm (al final de la lista completa): tamaños, barra A-Z, fecha y oscurecer fondo
 
 ## APK
 Pestaña **Actions** > último build > artefacto `DroxmLauncher-apk`.
 
 ## Pendiente
-- Iconos personalizados por app e icon packs
-- Fondos animados y estáticos
+- Firma fija para actualizar sin reinstalar

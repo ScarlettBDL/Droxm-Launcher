@@ -31,9 +31,20 @@ class Settings(context: Context) {
         get() = prefs.getInt("icon_theme", 0)
         set(value) = prefs.edit().putInt("icon_theme", value).apply()
 
+    var iconPack: String?
+        get() = prefs.getString("icon_pack", null)
+        set(value) = prefs.edit().putString("icon_pack", value).apply()
+
+    var wallpaperType: Int
+        get() = prefs.getInt("wallpaper_type", 0)
+        set(value) = prefs.edit().putInt("wallpaper_type", value).apply()
+
+    /** Marca un cambio en apps o archivos (nombres, iconos, fondo, fuente...). */
+    fun touch() = prefs.edit().putInt("revision", prefs.getInt("revision", 0) + 1).apply()
+
     /** Cambia cuando se modifica algo que obliga a redibujar el inicio. */
     fun signature(): String =
-        ALL.joinToString(",") { get(it).toString() } + ",$boldBar,$showDate,$showMusic,$iconTheme,$iconColor"
+        ALL.joinToString(",") { get(it).toString() } + ",$boldBar,$showDate,$showMusic,$iconTheme,$iconColor,$iconPack,${prefs.getInt("revision", 0)}"
 
     fun reset() {
         val editor = prefs.edit()

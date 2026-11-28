@@ -2,6 +2,7 @@ package com.droxm.launcher
 
 import android.app.Activity
 import android.app.AlertDialog
+import android.content.ComponentName
 import android.content.Intent
 import android.graphics.Typeface
 import android.net.Uri
@@ -13,6 +14,7 @@ import android.widget.ScrollView
 import android.widget.SeekBar
 import android.widget.Switch
 import android.widget.TextView
+import android.widget.Toast
 
 class SettingsActivity : Activity() {
     private lateinit var settings: Settings
@@ -50,6 +52,22 @@ class SettingsActivity : Activity() {
             content.addView(button("Elegir color") { pickColor() })
         }
 
+        content.addView(button("Icon pack: ${packName()}") { choosePack() })
+
+        content.addView(title("Fuente", 18f))
+        content.addView(note(if (Fonts.exists(this)) "Usando tu fuente importada." else "Usando la fuente del celu."))
+        content.addView(button("Importar fuente (.ttf u .otf)") { pickFile(PICK_FONT, "*/*") })
+        if (Fonts.exists(this)) content.addView(button("Quitar fuente importada") {
+            Fonts.remove(this)
+            setContentView(buildUi())
+        })
+
+        content.addView(title("Apps", 18f))
+        content.addView(button("Organizar favoritos") {
+            startActivity(Intent(this, FavoritesActivity::class.java))
+        })
+        content.addView(button("Apps ocultas (${AppPrefs(this).hidden().size})") { showHidden() })
+
         content.addView(title("Música", 18f))
         content.addView(toggle("Mostrar reproductor", settings.showMusic) { settings.showMusic = it })
         if (MediaAccess.granted(this)) {
@@ -82,7 +100,17 @@ class SettingsActivity : Activity() {
 
         content.addView(title("Fondo", 18f))
         content.addView(slider(Settings.DIM))
-        content.addView(button("Cambiar fondo de pantalla") {
+        content.addView(note("El fondo de Droxm se ve solo en el launcher y no cambia el del celu."))
+        content.addView(button("Fondo de Droxm: imagen, GIF o video") {
+            pickFile(PICK_WALLPAPER, "*/*", arrayOf("image/*", "video/*"))
+        })
+        if (settings.wallpaperType != WallpaperLayer.NONE) {
+            content.addView(button("Quitar fondo de Droxm") {
+                WallpaperLayer.remove(this)
+                setContentView(buildUi())
+            })
+        }
+        content.addView(button("Cambiar fondo del celu") {
             startActivity(Intent.createChooser(Intent(Intent.ACTION_SET_WALLPAPER), "Elegir fondo"))
         })
 
@@ -102,6 +130,85 @@ class SettingsActivity : Activity() {
             settings.iconColor = color
             setContentView(buildUi())
         }
+    }
+
+    private fun pickFile(request: Int, type: String, mimeTypes: Array<String>? = null) {
+        val pick = Intent(Intent.ACTION_OPEN_DOCUMENT)
+            .addCategory(Intent.CATEGORY_OPENABLE)
+            .setType(type)
+        if (mimeTypes != null) pick.putExtra(Intent.EXTRA_MIME_TYPES, mimeTypes)
+        startActivityForResult(pick, request)
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        val uri = data?.data
+        if (resultCode != RESULT_OK || uri == null) return
+        toast("Importando…")
+        // Copiar un video puede tardar: se hace fuera de la pantalla.
+        val app = applicationContext
+        Thread {
+            val ok = when (requestCode) {
+                PICK_FONT -> Fonts.import(app, uri)
+                PICK_WALLPAPER -> WallpaperLayer.import(app, uri)
+                else -> false
+            }
+            runOnUiThread {
+                if (!isDestroyed) {
+                    setContentView(buildUi())
+                    toast(
+                        if (ok) "Listo"
+                        else if (requestCode == PICK_FONT) "Ese archivo no es una fuente válida"
+                        else "No se pudo usar el archivo (máximo 80 MB)"
+                    )
+                }
+            }
+        }.start()
+    }
+
+    private fun toast(message: String) = Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
+
+    private fun packName(): String {
+        val chosen = settings.iconPack ?: return "ninguno"
+        return IconPack.installed(this).firstOrNull { it.first == chosen }?.second ?: "no disponible"
+    }
+
+    private fun choosePack() {
+        val packs = IconPack.installed(this)
+        val names = (listOf("Ninguno") + packs.map { it.second }).toTypedArray()
+        val selected = packs.indexOfFirst { it.first == settings.iconPack } + 1
+        AlertDialog.Builder(this)
+            .setTitle(if (packs.isEmpty()) "No encontré icon packs instalados" else "Icon pack")
+            .setSingleChoiceItems(names, selected) { dialog, which ->
+                settings.iconPack = if (which == 0) null else packs[which - 1].first
+                dialog.dismiss()
+                setContentView(buildUi())
+            }
+            .show()
+    }
+
+    private fun showHidden() {
+        val prefs = AppPrefs(this)
+        val keys = prefs.hidden().toList()
+        if (keys.isEmpty()) return toast("No hay apps ocultas")
+        val manager = packageManager
+        val names = keys.map { key ->
+            prefs.customName(key) ?: runCatching {
+                manager.getActivityInfo(ComponentName.unflattenFromString(key)!!, 0)
+                    .loadLabel(manager).toString()
+            }.getOrDefault(key.substringBefore('/'))
+        }
+        val show = BooleanArray(keys.size)
+        AlertDialog.Builder(this)
+            .setTitle("Marcá las que querés mostrar")
+            .setMultiChoiceItems(names.toTypedArray(), show) { _, which, checked -> show[which] = checked }
+            .setPositiveButton("Mostrar") { _, _ ->
+                keys.forEachIndexed { index, key -> if (show[index]) prefs.setHidden(key, false) }
+                setContentView(buildUi())
+            }
+            .setNegativeButton("Cancelar", null)
+            .show()
     }
 
     private var started = false
@@ -167,5 +274,10 @@ class SettingsActivity : Activity() {
         text = label
         isAllCaps = false
         setOnClickListener { onClick() }
+    }
+
+    private companion object {
+        const val PICK_FONT = 1
+        const val PICK_WALLPAPER = 2
     }
 }

@@ -169,6 +169,7 @@ class MusicCard(context: Context) : LinearLayout(context) {
     private fun line(size: Float, color: Int) = TextView(context).apply {
         textSize = size
         setTextColor(color)
+        Fonts.apply(this)
         maxLines = 1
         ellipsize = TextUtils.TruncateAt.END
         setShadowLayer(6f, 0f, 2f, 0x99000000.toInt())

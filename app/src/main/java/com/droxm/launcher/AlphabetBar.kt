@@ -33,7 +33,8 @@ class AlphabetBar(context: Context) : View(context) {
         color = Color.WHITE
         textAlign = Paint.Align.CENTER
         textSize = letterSize
-        typeface = if (settings.boldBar) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+        val base = Fonts.custom(context) ?: Typeface.DEFAULT
+        typeface = if (settings.boldBar) Typeface.create(base, Typeface.BOLD) else base
         setShadowLayer(4f, 0f, 1f, 0x99000000.toInt())
     }
     // La burbuja usa los colores del tema de iconos; con los originales queda menta.
@@ -45,6 +46,7 @@ class AlphabetBar(context: Context) : View(context) {
         color = theme?.foreground ?: 0xFF16241D.toInt()
         textAlign = Paint.Align.CENTER
         textSize = 22f * density
+        typeface = Fonts.custom(context) ?: Typeface.DEFAULT
     }
 
     private var touchY = 0f

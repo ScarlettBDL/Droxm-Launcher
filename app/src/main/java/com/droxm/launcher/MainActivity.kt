@@ -2,10 +2,10 @@ package com.droxm.launcher
 
 import android.app.Activity
 import android.app.AlertDialog
-import android.content.Context
 import android.content.Intent
 import android.content.pm.LauncherApps
 import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -13,21 +13,33 @@ import android.os.Looper
 import android.os.Process
 import android.os.UserHandle
 import android.view.Gravity
+import android.view.MotionEvent
 import android.view.View
 import android.view.WindowInsets
+import android.widget.EditText
 import android.widget.FrameLayout
+import android.widget.ImageButton
 import android.widget.LinearLayout
 import android.widget.ListView
 import android.widget.TextClock
 import android.widget.TextView
 import android.widget.Toast
 import java.util.concurrent.Executors
+import kotlin.math.abs
 
 class MainActivity : Activity() {
     private lateinit var settings: Settings
     private lateinit var music: MusicCard
     private lateinit var settingsButton: View
     private var appliedSettings = ""
+    private lateinit var appPrefs: AppPrefs
+    private lateinit var icons: IconStore
+    private lateinit var wallpaper: WallpaperLayer
+    private lateinit var search: SearchPanel
+    private lateinit var searchButton: View
+    private var swipeX = 0f
+    private var swipeY = 0f
+    private var canSwipe = false
     private lateinit var launcherApps: LauncherApps
     private lateinit var adapter: AppAdapter
     private lateinit var list: ListView
@@ -43,7 +55,6 @@ class MainActivity : Activity() {
     private var apps: List<AppEntry> = emptyList()
     private var current = AlphabetBar.FAVORITES
     private val worker = Executors.newSingleThreadExecutor()
-    private val prefs by lazy { getSharedPreferences("droxm", Context.MODE_PRIVATE) }
 
     // Recarga la lista al instalar, borrar o actualizar apps.
     private val packageCallback = object : LauncherApps.Callback() {
@@ -58,6 +69,8 @@ class MainActivity : Activity() {
         super.onCreate(savedInstanceState)
         launcherApps = getSystemService(LauncherApps::class.java)
         settings = Settings(this)
+        appPrefs = AppPrefs(this)
+        icons = IconStore(this)
         appliedSettings = settings.signature()
         setContentView(buildUi())
         drawBehindSystemBars()
@@ -68,11 +81,11 @@ class MainActivity : Activity() {
 
     // Al abrir, los favoritos aparecen sin esperar a que cargue el resto.
     private fun loadFavoritesFirst() {
-        val saved = favorites()
+        val saved = appPrefs.favorites()
         if (saved.isEmpty()) return
         worker.execute {
-            val found = Apps.find(launcherApps, saved)
-            adapter.prepare(found)
+            val found = Apps.find(launcherApps, appPrefs, saved)
+            icons.prepare(found)
             runOnUiThread {
                 if (isDestroyed || apps.isNotEmpty() || current != AlphabetBar.FAVORITES) return@runOnUiThread
                 apps = found
@@ -107,10 +120,13 @@ class MainActivity : Activity() {
     override fun onStart() {
         super.onStart()
         if (settings.showMusic) music.start()
+        wallpaper.setPlaying(true)
     }
 
     override fun onStop() {
         music.stop()
+        wallpaper.setPlaying(false)
+        search.close()
         super.onStop()
     }
 
@@ -122,18 +138,20 @@ class MainActivity : Activity() {
     override fun onDestroy() {
         launcherApps.unregisterCallback(packageCallback)
         worker.shutdown()
+        wallpaper.release()
         super.onDestroy()
     }
 
     // Botón de inicio estando en el launcher: vuelve a favoritos.
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        search.close()
         show(AlphabetBar.FAVORITES)
     }
 
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
-        show(AlphabetBar.FAVORITES)
+        if (search.isOpen) search.close() else show(AlphabetBar.FAVORITES)
     }
 
     private fun reload() {
@@ -141,10 +159,10 @@ class MainActivity : Activity() {
         // En la primera carga se conservan los iconos de favoritos ya preparados.
         val changed = apps.size > 0 && bar.letters.size > 2
         worker.execute {
-            if (changed) adapter.clearIcons() // una actualización puede cambiar el icono
-            val loaded = Apps.load(launcherApps, packageName)
+            if (changed) icons.clear() // una actualización puede cambiar el icono
+            val loaded = Apps.load(launcherApps, appPrefs, packageName)
             // Los iconos del inicio quedan listos antes de mostrar la lista.
-            adapter.prepare(homeApps(loaded))
+            icons.prepare(homeApps(loaded))
             runOnUiThread {
                 if (isDestroyed) return@runOnUiThread
                 apps = loaded
@@ -152,6 +170,7 @@ class MainActivity : Activity() {
                     .sortedWith(compareBy { order(it) })
                 bar.letters = listOf(AlphabetBar.FAVORITES) + present + AlphabetBar.ALL
                 // En la lista completa se actualiza sin perder por dónde iba.
+                search.refresh()
                 if (showingSections) {
                     buildSections()
                     submitSections()
@@ -159,7 +178,7 @@ class MainActivity : Activity() {
                     show(current)
                 }
                 // Primero se muestra la lista; después se preparan los demás iconos.
-                if (!worker.isShutdown) worker.execute { adapter.prepare(loaded) }
+                if (!worker.isShutdown) worker.execute { icons.prepare(loaded) }
             }
         }
     }
@@ -170,19 +189,10 @@ class MainActivity : Activity() {
         else -> c.code.toFloat()
     }
 
-    // Se guardan como texto (una por línea) para respetar el orden en que se agregan.
-    private fun favorites(): List<String> {
-        prefs.getString("favorite_order", null)?.let { saved ->
-            return saved.split('\n').filter { it.isNotEmpty() }
-        }
-        // Favoritos guardados por la versión anterior.
-        return prefs.getStringSet("favorites", emptySet())?.toList() ?: emptyList()
-    }
-
     // Sin favoritos guardados, el inicio muestra las primeras apps.
     private fun homeApps(source: List<AppEntry>): List<AppEntry> {
         val byKey = source.associateBy { it.key }
-        return favorites().mapNotNull { byKey[it] }.ifEmpty { source.take(8) }
+        return appPrefs.favorites().mapNotNull { byKey[it] }.ifEmpty { source.take(8) }
     }
 
     private fun show(letter: Char) {
@@ -196,6 +206,7 @@ class MainActivity : Activity() {
         previewing = false
         list.smoothScrollBy(0, 0) // frena el desplazamiento en curso
         header.visibility = View.VISIBLE
+        searchButton.visibility = View.VISIBLE
         settingsButton.visibility = View.GONE
         column.setPadding(dp(49), homeTop(), dp(48), 0)
         list.setPadding(0, 0, 0, 0)
@@ -235,6 +246,7 @@ class MainActivity : Activity() {
 
         showingSections = true
         header.visibility = View.GONE
+        searchButton.visibility = View.GONE
         music.visibility = View.GONE
         column.setPadding(dp(49), 0, dp(48), 0)
         // Arriba se puede seguir deslizando; abajo hay espacio para que la Z llegue a esa altura.
@@ -267,6 +279,7 @@ class MainActivity : Activity() {
     private fun homeTop(): Int = (resources.displayMetrics.heightPixels * 0.17f).toInt()
 
     private fun open(app: AppEntry) {
+        search.close()
         try {
             launcherApps.startMainActivity(app.info.componentName, Process.myUserHandle(), null, null)
         } catch (e: Exception) {
@@ -276,26 +289,96 @@ class MainActivity : Activity() {
     }
 
     private fun options(app: AppEntry) {
-        val isFavorite = app.key in favorites()
-        val choices = arrayOf(
-            if (isFavorite) "Quitar de favoritos" else "Agregar a favoritos",
-            "Información de la app"
-        )
+        val isFavorite = app.key in appPrefs.favorites()
+        val choices = ArrayList<Pair<String, () -> Unit>>()
+        choices.add((if (isFavorite) "Quitar de favoritos" else "Agregar a favoritos") to {
+            val updated = appPrefs.favorites().toMutableList()
+            if (isFavorite) updated.remove(app.key) else updated.add(app.key)
+            appPrefs.saveFavorites(updated)
+            applyChanges()
+        })
+        if (isFavorite) choices.add("Organizar favoritos" to {
+            startActivity(Intent(this, FavoritesActivity::class.java))
+        })
+        choices.add("Cambiar nombre" to { rename(app) })
+        choices.add("Cambiar icono" to {
+            startActivity(
+                Intent(this, IconActivity::class.java)
+                    .putExtra(IconActivity.EXTRA_KEY, app.key)
+                    .putExtra(IconActivity.EXTRA_NAME, app.label)
+            )
+        })
+        choices.add("Ocultar app" to {
+            appPrefs.setHidden(app.key, true)
+            Toast.makeText(this, "Podés mostrarla desde Configuración de Droxm", Toast.LENGTH_LONG).show()
+            applyChanges()
+        })
+        choices.add("Información de la app" to {
+            launcherApps.startAppDetailsActivity(
+                app.info.componentName, Process.myUserHandle(), null, null
+            )
+        })
         AlertDialog.Builder(this)
             .setTitle(app.label)
-            .setItems(choices) { _, which ->
-                if (which == 0) {
-                    val updated = favorites().toMutableList()
-                    if (isFavorite) updated.remove(app.key) else updated.add(app.key)
-                    prefs.edit().putString("favorite_order", updated.joinToString("\n")).apply()
-                    if (current == AlphabetBar.FAVORITES) show(current)
-                } else {
-                    launcherApps.startAppDetailsActivity(
-                        app.info.componentName, Process.myUserHandle(), null, null
-                    )
+            .setItems(choices.map { it.first }.toTypedArray()) { _, which -> choices[which].second() }
+            .show()
+    }
+
+    private fun rename(app: AppEntry) {
+        val field = EditText(this).apply {
+            setText(app.label)
+            hint = app.originalLabel
+            isSingleLine = true
+            selectAll()
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Cambiar nombre")
+            .setView(field)
+            .setPositiveButton("Guardar") { _, _ ->
+                val name = field.text.toString()
+                appPrefs.rename(app.key, if (name.trim() == app.originalLabel) "" else name)
+                applyChanges()
+            }
+            .setNeutralButton("Original") { _, _ ->
+                appPrefs.rename(app.key, "")
+                applyChanges()
+            }
+            .setNegativeButton("Cancelar", null)
+            .show()
+    }
+
+    // Actualiza nombres, ocultas y favoritos sin reiniciar la pantalla.
+    private fun applyChanges() {
+        appliedSettings = settings.signature()
+        reload()
+    }
+
+    // Deslizar hacia abajo en el inicio abre el buscador.
+    override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                swipeX = event.x
+                swipeY = event.y
+                canSwipe = current == AlphabetBar.FAVORITES && !search.isOpen &&
+                    event.x < window.decorView.width - dp(56) &&
+                    // Se deja libre el borde superior para el panel del sistema.
+                    event.y > dp(48) && !list.canScrollVertically(-1)
+            }
+            MotionEvent.ACTION_POINTER_DOWN -> canSwipe = false
+            MotionEvent.ACTION_MOVE -> {
+                val down = event.y - swipeY
+                if (canSwipe && down > dp(90) && down > abs(event.x - swipeX) * 1.6f) {
+                    canSwipe = false
+                    // Cancela el toque en curso para que no abra ninguna app.
+                    val cancel = MotionEvent.obtain(event).apply { action = MotionEvent.ACTION_CANCEL }
+                    super.dispatchTouchEvent(cancel)
+                    cancel.recycle()
+                    search.open()
+                    return true
                 }
             }
-            .show()
+        }
+        return super.dispatchTouchEvent(event)
     }
 
     private fun text(size: Float) = TextView(this).apply {
@@ -308,6 +391,7 @@ class MainActivity : Activity() {
         textSize = size
         format12Hour = format12
         format24Hour = format24
+        Fonts.apply(this)
         setShadowLayer(8f, 0f, 2f, 0x99000000.toInt())
     }
 
@@ -318,7 +402,7 @@ class MainActivity : Activity() {
             if (settings.showDate) addView(clock(16f, "EEE, d MMM", "EEE, d MMM"))
         }
 
-        adapter = AppAdapter(this)
+        adapter = AppAdapter(this, icons)
         list = ListView(this).apply {
             adapter = this@MainActivity.adapter
             divider = null
@@ -339,6 +423,7 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER_VERTICAL
             minHeight = dp(64)
             setShadowLayer(6f, 0f, 2f, 0x99000000.toInt())
+            Fonts.apply(this)
             setOnClickListener {
                 startActivity(Intent(this@MainActivity, SettingsActivity::class.java))
             }
@@ -369,25 +454,65 @@ class MainActivity : Activity() {
             onPullPastEnd = { list.setSelection(list.count - 1) }
         }
 
-        return FrameLayout(this).apply {
+        wallpaper = WallpaperLayer(this)
+        val dim = View(this).apply {
             setBackgroundColor(Color.argb(settings.get(Settings.DIM) * 255 / 100, 0, 0, 0))
+        }
+        search = SearchPanel(this, icons, { apps }, { open(it) }, { options(it) })
+        searchButton = ImageButton(this).apply {
+            setImageResource(R.drawable.ic_search)
+            contentDescription = "Buscar apps"
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(0x66000000)
+            }
+            setOnClickListener { search.open() }
+        }
+
+        val content = FrameLayout(this).apply {
             addView(column, FrameLayout.LayoutParams(-1, -1))
             addView(bar, FrameLayout.LayoutParams(dp(220), -1, Gravity.END).apply {
                 // Proporcional para que la A-Z quede baja, cerca del pulgar.
                 topMargin = (resources.displayMetrics.heightPixels * 0.29f).toInt()
                 bottomMargin = dp(40)
             })
-            setOnApplyWindowInsetsListener { view, insets ->
+            addView(searchButton, FrameLayout.LayoutParams(dp(48), dp(48), Gravity.END or Gravity.BOTTOM).apply {
+                marginEnd = dp(68)
+                bottomMargin = dp(16)
+            })
+        }
+
+        // El fondo ocupa toda la pantalla; solo el contenido respeta las barras.
+        return FrameLayout(this).apply {
+            addView(wallpaper, FrameLayout.LayoutParams(-1, -1))
+            addView(dim, FrameLayout.LayoutParams(-1, -1))
+            addView(content, FrameLayout.LayoutParams(-1, -1))
+            addView(search, FrameLayout.LayoutParams(-1, -1))
+            setOnApplyWindowInsetsListener { _, insets ->
+                var keyboard = 0
+                val left: Int
+                val top: Int
+                val right: Int
+                val bottom: Int
                 if (Build.VERSION.SDK_INT >= 30) {
                     val bars = insets.getInsets(WindowInsets.Type.systemBars())
-                    view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+                    keyboard = insets.getInsets(WindowInsets.Type.ime()).bottom
+                    left = bars.left
+                    top = bars.top
+                    right = bars.right
+                    bottom = bars.bottom
                 } else {
                     @Suppress("DEPRECATION")
-                    view.setPadding(
-                        insets.systemWindowInsetLeft, insets.systemWindowInsetTop,
-                        insets.systemWindowInsetRight, insets.systemWindowInsetBottom
-                    )
+                    run {
+                        left = insets.systemWindowInsetLeft
+                        top = insets.systemWindowInsetTop
+                        right = insets.systemWindowInsetRight
+                        bottom = insets.systemWindowInsetBottom
+                    }
                 }
+                content.setPadding(left, top, right, bottom)
+                // En el buscador, el botón queda arriba del teclado.
+                search.setPadding(left, top, right, maxOf(bottom, keyboard))
                 insets
             }
         }
