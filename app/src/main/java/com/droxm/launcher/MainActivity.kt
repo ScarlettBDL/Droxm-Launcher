@@ -33,6 +33,9 @@ class MainActivity : Activity() {
     private lateinit var list: ListView
     private lateinit var header: View
     private var showingSections = false
+    private var previewing = false // mientras se arrastra se ve una sola letra
+    private var sectionRows: List<Any> = emptyList()
+    private var sectionGroups: Map<Char, List<AppEntry>> = emptyMap()
     private var sectionStarts: Map<Char, Int> = emptyMap()
     private lateinit var column: LinearLayout
     private lateinit var bar: AlphabetBar
@@ -59,7 +62,23 @@ class MainActivity : Activity() {
         setContentView(buildUi())
         drawBehindSystemBars()
         launcherApps.registerCallback(packageCallback, Handler(Looper.getMainLooper()))
+        loadFavoritesFirst()
         reload()
+    }
+
+    // Al abrir, los favoritos aparecen sin esperar a que cargue el resto.
+    private fun loadFavoritesFirst() {
+        val saved = favorites()
+        if (saved.isEmpty()) return
+        worker.execute {
+            val found = Apps.find(launcherApps, saved)
+            adapter.prepare(found)
+            runOnUiThread {
+                if (isDestroyed || apps.isNotEmpty() || current != AlphabetBar.FAVORITES) return@runOnUiThread
+                apps = found
+                show(current)
+            }
+        }
     }
 
     // El fondo oscurecido llega también detrás de las barras del sistema.
@@ -119,9 +138,13 @@ class MainActivity : Activity() {
 
     private fun reload() {
         if (worker.isShutdown) return
+        // En la primera carga se conservan los iconos de favoritos ya preparados.
+        val changed = apps.size > 0 && bar.letters.size > 2
         worker.execute {
-            adapter.clearIcons() // una actualización puede cambiar el icono
+            if (changed) adapter.clearIcons() // una actualización puede cambiar el icono
             val loaded = Apps.load(launcherApps, packageName)
+            // Los iconos del inicio quedan listos antes de mostrar la lista.
+            adapter.prepare(homeApps(loaded))
             runOnUiThread {
                 if (isDestroyed) return@runOnUiThread
                 apps = loaded
@@ -129,7 +152,12 @@ class MainActivity : Activity() {
                     .sortedWith(compareBy { order(it) })
                 bar.letters = listOf(AlphabetBar.FAVORITES) + present + AlphabetBar.ALL
                 // En la lista completa se actualiza sin perder por dónde iba.
-                if (showingSections) submitSections() else show(current)
+                if (showingSections) {
+                    buildSections()
+                    submitSections()
+                } else {
+                    show(current)
+                }
                 // Primero se muestra la lista; después se preparan los demás iconos.
                 if (!worker.isShutdown) worker.execute { adapter.prepare(loaded) }
             }
@@ -151,6 +179,12 @@ class MainActivity : Activity() {
         return prefs.getStringSet("favorites", emptySet())?.toList() ?: emptyList()
     }
 
+    // Sin favoritos guardados, el inicio muestra las primeras apps.
+    private fun homeApps(source: List<AppEntry>): List<AppEntry> {
+        val byKey = source.associateBy { it.key }
+        return favorites().mapNotNull { byKey[it] }.ifEmpty { source.take(8) }
+    }
+
     private fun show(letter: Char) {
         current = letter
         if (letter == AlphabetBar.FAVORITES) showHome() else showSection(letter)
@@ -159,6 +193,7 @@ class MainActivity : Activity() {
 
     private fun showHome() {
         showingSections = false
+        previewing = false
         list.smoothScrollBy(0, 0) // frena el desplazamiento en curso
         header.visibility = View.VISIBLE
         settingsButton.visibility = View.GONE
@@ -166,18 +201,30 @@ class MainActivity : Activity() {
         list.setPadding(0, 0, 0, 0)
         list.clipToPadding = true
 
-        val byKey = apps.associateBy { it.key }
-        // Sin favoritos guardados, muestra las primeras apps.
-        adapter.submit(favorites().mapNotNull { byKey[it] }.ifEmpty { apps.take(8) })
+        adapter.submit(homeApps(apps))
         list.setSelection(0)
     }
 
-    // Una sola lista con todas las apps; la A-Z salta a cada sección.
+    // Al arrastrar se ve solo la letra elegida; ° muestra la lista completa.
     private fun showSection(letter: Char) {
         list.smoothScrollBy(0, 0)
         if (!showingSections) enterSections()
-        val position = if (letter == AlphabetBar.ALL) 0 else sectionStarts[letter] ?: return
-        list.setSelectionFromTop(position, 0)
+        if (letter == AlphabetBar.ALL) {
+            submitSections()
+        } else {
+            val group = sectionGroups[letter] ?: return
+            previewing = true
+            settingsButton.visibility = View.GONE
+            adapter.submit(listOf<Any>(letter) + group)
+        }
+        list.setSelectionFromTop(0, 0)
+    }
+
+    // Al soltar vuelven las demás letras, sin mover la elegida de su lugar.
+    private fun releaseBar() {
+        if (!previewing || !showingSections) return
+        submitSections()
+        list.setSelectionFromTop(sectionStarts[current] ?: 0, 0)
     }
 
     private fun enterSections() {
@@ -193,20 +240,27 @@ class MainActivity : Activity() {
         // Arriba se puede seguir deslizando; abajo hay espacio para que la Z llegue a esa altura.
         list.clipToPadding = false
         list.setPadding(0, start, 0, (column.height - start - dp(120)).coerceAtLeast(0))
-        settingsButton.visibility = View.VISIBLE
-        submitSections()
+        buildSections()
     }
 
-    private fun submitSections() {
+    private fun buildSections() {
         val rows = ArrayList<Any>()
         val starts = HashMap<Char, Int>()
-        apps.groupBy { it.letter }.toSortedMap(compareBy { order(it) }).forEach { (letter, group) ->
+        val groups = apps.groupBy { it.letter }
+        groups.toSortedMap(compareBy { order(it) }).forEach { (letter, group) ->
             starts[letter] = rows.size
             rows.add(letter)
             rows.addAll(group)
         }
+        sectionRows = rows
+        sectionGroups = groups
         sectionStarts = starts
-        adapter.submit(rows)
+    }
+
+    private fun submitSections() {
+        previewing = false
+        settingsButton.visibility = View.VISIBLE
+        adapter.submit(sectionRows)
     }
 
     // El inicio arranca más abajo, proporcional a la pantalla.
@@ -311,6 +365,7 @@ class MainActivity : Activity() {
 
         bar = AlphabetBar(this).apply {
             onLetter = { show(it) }
+            onRelease = { releaseBar() }
             onPullPastEnd = { list.setSelection(list.count - 1) }
         }
 

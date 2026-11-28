@@ -4,7 +4,7 @@ Launcher para Android, liviano y personalizable. Kotlin + Views, sin librerías 
 
 ## v0.1
 - Reloj, fecha y lista de favoritos
-- Barra A-Z lateral con curva (☆ favoritos; las letras saltan a su sección de la lista completa; arrastrar más allá de ° va al final)
+- Barra A-Z lateral con curva (☆ favoritos; al arrastrar se ve solo la letra elegida y al soltar la lista completa; arrastrar más allá de ° va al final)
 - Mantener apretada una app: favorito o información
 - Se ve el fondo de pantalla del sistema
 - Color de iconos: originales, temas o color propio con rueda de color

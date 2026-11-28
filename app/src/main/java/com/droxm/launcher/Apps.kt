@@ -1,5 +1,6 @@
 package com.droxm.launcher
 
+import android.content.ComponentName
 import android.content.pm.LauncherActivityInfo
 import android.content.pm.LauncherApps
 import android.graphics.drawable.Drawable
@@ -25,6 +26,16 @@ class AppEntry(val info: LauncherActivityInfo) {
 }
 
 object Apps {
+    /** Busca solo las apps pedidas: mucho más rápido que cargar todas. */
+    fun find(service: LauncherApps, keys: List<String>): List<AppEntry> = keys.mapNotNull { key ->
+        val component = ComponentName.unflattenFromString(key) ?: return@mapNotNull null
+        runCatching {
+            service.getActivityList(component.packageName, Process.myUserHandle())
+                .firstOrNull { it.componentName == component }
+                ?.let { AppEntry(it) }
+        }.getOrNull()
+    }
+
     fun load(service: LauncherApps, ownPackage: String): List<AppEntry> {
         val collator = Collator.getInstance()
         return service.getActivityList(null, Process.myUserHandle())

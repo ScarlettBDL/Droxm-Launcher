@@ -23,6 +23,8 @@ class AlphabetBar(context: Context) : View(context) {
     /** Se llama al seguir arrastrando por debajo del último símbolo. */
     var onPullPastEnd: (() -> Unit)? = null
     private var pulled = false
+    /** Se llama al levantar el dedo. */
+    var onRelease: (() -> Unit)? = null
 
     private val density = resources.displayMetrics.density
     private val settings = Settings(context)
@@ -95,6 +97,7 @@ class AlphabetBar(context: Context) : View(context) {
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                 dragging = false
                 animateStrength(0f)
+                onRelease?.invoke()
             }
         }
         return true
